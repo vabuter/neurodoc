@@ -69,6 +69,8 @@ pub struct AppSettings {
     pub font_size: f64,
     /// Междустрочный интервал (множитель одинарного интервала).
     pub line_spacing: f64,
+    /// Начертание текста — вес по шкале CSS: 400 обычный, 600 полужирный, 700 жирный.
+    pub font_weight: u16,
     /// Режим «как есть»: файл показывается ровно так, как лежит на диске — без скрытия
     /// служебных символов и без подсветки ссылок. Нужен, чтобы править текст посимвольно.
     pub raw_editing: bool,
@@ -82,6 +84,9 @@ impl AppSettings {
     pub const DEFAULT_FONT_FAMILY: &'static str = "JetBrains Mono";
     pub const DEFAULT_FONT_SIZE: f64 = 14.0;
     pub const DEFAULT_LINE_SPACING: f64 = 1.0;
+    pub const DEFAULT_FONT_WEIGHT: u16 = 400;
+    /// Начертания на выбор: вес и подпись. У встроенных шрифтов на каждое есть свой файл.
+    pub const FONT_WEIGHTS: [(u16, &'static str); 3] = [(400, "Обычный"), (600, "Полужирный"), (700, "Жирный")];
 
     pub fn current_project(&self) -> Option<&ProjectInfo> {
         let id = self.current_project_id.as_deref()?;
@@ -110,6 +115,9 @@ impl AppSettings {
         }
         if !(0.8..=3.0).contains(&self.line_spacing) {
             self.line_spacing = Self::DEFAULT_LINE_SPACING;
+        }
+        if !Self::FONT_WEIGHTS.iter().any(|(w, _)| *w == self.font_weight) {
+            self.font_weight = Self::DEFAULT_FONT_WEIGHT;
         }
         if let Some(id) = &self.current_project_id
             && !self.projects.iter().any(|p| &p.id == id) {
@@ -147,6 +155,11 @@ impl AppSettings {
                 .to_string(),
             font_size: json.get("fontSize").and_then(Value::as_f64).unwrap_or(Self::DEFAULT_FONT_SIZE),
             line_spacing: json.get("lineSpacing").and_then(Value::as_f64).unwrap_or(Self::DEFAULT_LINE_SPACING),
+            font_weight: json
+                .get("fontWeight")
+                .and_then(Value::as_u64)
+                .and_then(|w| u16::try_from(w).ok())
+                .unwrap_or(Self::DEFAULT_FONT_WEIGHT),
             raw_editing: json.get("rawEditing").and_then(Value::as_bool).unwrap_or(false),
             current_project_id: if current.trim().is_empty() { None } else { Some(current) },
             projects,
@@ -172,6 +185,7 @@ impl AppSettings {
         root.insert("fontFamily".into(), json!(self.font_family));
         root.insert("fontSize".into(), json!(self.font_size));
         root.insert("lineSpacing".into(), json!(self.line_spacing));
+        root.insert("fontWeight".into(), json!(self.font_weight));
         root.insert("rawEditing".into(), json!(self.raw_editing));
         root.insert("currentProjectId".into(), json!(self.current_project_id.clone().unwrap_or_default()));
         root.insert("projects".into(), Value::Array(projects));
@@ -186,6 +200,7 @@ impl Default for AppSettings {
             font_family: Self::DEFAULT_FONT_FAMILY.to_string(),
             font_size: Self::DEFAULT_FONT_SIZE,
             line_spacing: Self::DEFAULT_LINE_SPACING,
+            font_weight: Self::DEFAULT_FONT_WEIGHT,
             raw_editing: false,
             current_project_id: None,
             projects: Vec::new(),
@@ -241,7 +256,7 @@ mod tests {
 
     #[test]
     fn json_roundtrip_and_normalize() {
-        let mut s = AppSettings { theme: ThemeMode::Dark, font_size: 18.0, ..AppSettings::default() };
+        let mut s = AppSettings { theme: ThemeMode::Dark, font_size: 18.0, font_weight: 600, ..AppSettings::default() };
         s.projects.push(ProjectInfo::new("Пример", "/tmp/x"));
         s.projects[0].svg_background = Some("Dark".into());
         s.current_project_id = Some(s.projects[0].id.clone());
@@ -249,7 +264,7 @@ mod tests {
         assert_eq!(back, s);
 
         let broken = serde_json::json!({
-            "theme": "weird", "fontFamily": "", "fontSize": 500, "lineSpacing": 0.1,
+            "theme": "weird", "fontFamily": "", "fontSize": 500, "lineSpacing": 0.1, "fontWeight": 450,
             "currentProjectId": "missing",
             "projects": [{"id": "", "name": "a", "path": "/p"}, {"name": "b", "path": " "}]
         });
@@ -258,6 +273,7 @@ mod tests {
         assert_eq!(n.font_family, AppSettings::DEFAULT_FONT_FAMILY);
         assert_eq!(n.font_size, AppSettings::DEFAULT_FONT_SIZE);
         assert_eq!(n.line_spacing, AppSettings::DEFAULT_LINE_SPACING);
+        assert_eq!(n.font_weight, AppSettings::DEFAULT_FONT_WEIGHT);
         assert_eq!(n.projects.len(), 1);
         assert!(!n.projects[0].id.is_empty());
         assert_eq!(n.current_project_id.as_deref(), Some(n.projects[0].id.as_str()));

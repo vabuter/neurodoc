@@ -257,6 +257,28 @@ fun SettingsDialog(vm: EditorViewModel, onDismiss: () -> Unit) {
                     }
                 }
 
+                Text("Начертание", fontSize = 13.sp, color = colors.dimText,
+                    modifier = Modifier.padding(top = 12.dp))
+                AppSettings.FONT_WEIGHTS.forEach { (weight, name) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .selectable(
+                                selected = settings.fontWeight == weight,
+                                onClick = { vm.updateSettings(settings.copy(fontWeight = weight)) },
+                            )
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(
+                            selected = settings.fontWeight == weight,
+                            onClick = { vm.updateSettings(settings.copy(fontWeight = weight)) },
+                        )
+                        Text(name, fontSize = 14.sp,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight(weight))
+                    }
+                }
+
                 Text(
                     "Размер шрифта: ${settings.fontSize.toInt()}",
                     fontSize = 13.sp,

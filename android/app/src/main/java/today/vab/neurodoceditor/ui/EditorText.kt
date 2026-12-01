@@ -84,6 +84,8 @@ fun transformEditorText(
     findCurrent: Int,
     findHighlight: Color,
     findCurrentColor: Color,
+    /** Вес текста ссылки: не тоньше основного текста, иначе при жирном она бледнела бы. */
+    linkWeight: FontWeight = FontWeight.Medium,
 ): TransformedText {
     fun colorOf(link: TextLink): Color = when {
         link.isWeb -> webLinkColor
@@ -109,7 +111,7 @@ fun transformEditorText(
         builder.addStyle(
             SpanStyle(
                 color = colorOf(link),
-                fontWeight = FontWeight.Medium,
+                fontWeight = linkWeight,
                 // подчёркивание, а не заливка: при переносе строки якорь разрывается,
                 // и фон смотрелся бы рвано (та же причина, что в Windows-версии)
                 textDecoration = if (link.anchor.isEmpty()) null else TextDecoration.Underline,
@@ -129,7 +131,7 @@ fun transformEditorText(
         builder.addStyle(
             SpanStyle(
                 color = colorOf(link),
-                fontWeight = FontWeight.Medium,
+                fontWeight = linkWeight,
                 textDecoration = TextDecoration.Underline,
             ),
             start, end,

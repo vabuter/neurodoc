@@ -36,16 +36,30 @@ private class ViewerAssets(private val ctx: Context) {
      */
     private val fontCache = HashMap<String, String>()
 
-    fun fontFace(family: String): String = fontCache.getOrPut(family) {
+    /**
+     * Вкладывается одно начертание — выбранное в настройках, как на Windows: там
+     * страница уходит через NavigateToString с пределом в 2 МБ, и AsciiDoc с тремя
+     * начертаниями Inter в него не влезает. Заголовки при полужирном и жирном поэтому
+     * того же веса, что и текст, а при обычном — утолщаются браузером.
+     */
+    fun fontFace(family: String, weight: Int): String = fontCache.getOrPut("$family|$weight") {
         val resId = when (family) {
-            AppSettings.FONT_JETBRAINS -> R.font.jetbrains_mono_regular
-            AppSettings.FONT_INTER -> R.font.inter_regular
+            AppSettings.FONT_JETBRAINS -> when (weight) {
+                700 -> R.font.jetbrains_mono_bold
+                600 -> R.font.jetbrains_mono_semibold
+                else -> R.font.jetbrains_mono_regular
+            }
+            AppSettings.FONT_INTER -> when (weight) {
+                700 -> R.font.inter_bold
+                600 -> R.font.inter_semibold
+                else -> R.font.inter_regular
+            }
             else -> return@getOrPut "" // системный шрифт странице и так доступен
         }
         runCatching {
             val bytes = ctx.resources.openRawResource(resId).use { it.readBytes() }
             val data = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
-            "@font-face{font-family:'$family';font-style:normal;font-weight:400;" +
+            "@font-face{font-family:'$family';font-style:normal;font-weight:$weight;" +
                 "src:url(data:font/ttf;base64,$data) format('truetype');}"
         }.getOrDefault("")
     }
@@ -92,7 +106,7 @@ fun FormatViewer(vm: EditorViewModel, onWebLink: (String) -> Unit) {
     val appSettings = vm.settings
     val html = remember(
         vm.viewMode, vm.text.text, dark, svgDark,
-        appSettings.fontFamily, appSettings.fontSize, appSettings.lineSpacing,
+        appSettings.fontFamily, appSettings.fontSize, appSettings.lineSpacing, appSettings.fontWeight,
     ) {
         buildViewerHtml(
             mode = vm.viewMode,
@@ -102,7 +116,8 @@ fun FormatViewer(vm: EditorViewModel, onWebLink: (String) -> Unit) {
             fontFamily = appSettings.fontFamily,
             fontSize = appSettings.fontSize,
             lineSpacing = appSettings.lineSpacing,
-            fontFace = assets.fontFace(appSettings.fontFamily),
+            fontWeight = appSettings.fontWeight,
+            fontFace = assets.fontFace(appSettings.fontFamily, appSettings.fontWeight),
             hljs = assets.hljs,
             hljsCss = if (dark) assets.hljsCssDark else assets.hljsCssLight,
             marked = assets.marked,
@@ -215,6 +230,7 @@ fun buildViewerHtml(
     fontFamily: String,
     fontSize: Float,
     lineSpacing: Float,
+    fontWeight: Int,
     fontFace: String,
     hljs: String,
     hljsCss: String,
@@ -253,11 +269,11 @@ fun buildViewerHtml(
         append(hljsCss)
         append("body{margin:0;background:$background;color:$foreground;}")
         append("pre{margin:0;padding:12px 14px;}")
-        append("code.hljs{background:transparent;padding:0;")
+        append("code.hljs{background:transparent;padding:0;font-weight:$fontWeight;")
         append("font-family:monospace;font-size:${fontSize}px;line-height:1.45;}")
         if (mode == ViewMode.MD || mode == ViewMode.ADOC) {
             append(fontFace)
-            append(documentCss(dark, background, foreground, fontFamily, fontSize, lineSpacing))
+            append(documentCss(dark, background, foreground, fontFamily, fontSize, lineSpacing, fontWeight))
         }
         append("</style>")
         append("<script>").append(hljs).append("</script>")
@@ -404,6 +420,7 @@ private fun documentCss(
     fontFamily: String,
     fontSize: Float,
     lineSpacing: Float,
+    fontWeight: Int,
 ): String {
     val codeBg = if (dark) "rgba(255,255,255,.07)" else "rgba(0,0,0,.06)"
     val border = if (dark) "#3c3c3c" else "#d0d0d0"
@@ -413,7 +430,7 @@ private fun documentCss(
     // моноширинным при любом выборе.
     val size = fontSize.toString().removeSuffix(".0")
     val height = lineSpacing.toString().removeSuffix(".0")
-    return "body{padding:16px 18px;font-family:'$fontFamily',system-ui,sans-serif;" +
+    return "body{padding:16px 18px;font-family:'$fontFamily',system-ui,sans-serif;font-weight:$fontWeight;" +
         "font-size:${size}px;line-height:$height;}" +
         "h1,h2,h3,h4{line-height:1.25;margin:1.1em 0 .45em;}h1{font-size:1.6em}h2{font-size:1.35em}" +
         "code{background:$codeBg;padding:1px 5px;border-radius:4px;font-family:monospace;font-size:.92em}" +

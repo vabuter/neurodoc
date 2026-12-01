@@ -931,11 +931,11 @@ impl Win {
     }
 
     pub fn apply_editor_font(&self) {
-        let (family, size, spacing) = {
+        let (family, size, spacing, weight) = {
             let s = &self.state.borrow().settings;
-            (s.font_family.clone(), s.font_size, s.line_spacing)
+            (s.font_family.clone(), s.font_size, s.line_spacing, s.font_weight)
         };
-        self.editor.apply_font(&family, size, spacing);
+        self.editor.apply_font(&family, size, spacing, weight);
         self.refresh_viewer_if_active();
     }
 

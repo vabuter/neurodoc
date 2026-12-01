@@ -36,6 +36,9 @@ public sealed partial class SettingsDialog : ContentDialog
         FontCombo.SelectedItem = fonts.FirstOrDefault(
             f => string.Equals(f, settings.FontFamily, StringComparison.OrdinalIgnoreCase));
 
+        WeightCombo.ItemsSource = AppSettings.FontWeights.Select(w => w.Name).ToList();
+        WeightCombo.SelectedIndex = Math.Max(0, Array.FindIndex(AppSettings.FontWeights, w => w.Weight == settings.FontWeight));
+
         SizeBox.Value = settings.FontSize;
         SpacingBox.Value = settings.LineSpacing;
         _initialized = true;
@@ -49,6 +52,8 @@ public sealed partial class SettingsDialog : ContentDialog
             return collection.Families
                 .Select(f => f.Name)
                 .Where(n => !string.IsNullOrWhiteSpace(n))
+                // полужирный файл встроенного шрифта GDI показывает отдельным семейством
+                .Where(n => !Services.BundledFonts.IsFaceName(n))
                 .Distinct()
                 .OrderBy(n => n, StringComparer.CurrentCultureIgnoreCase)
                 .ToList();
@@ -82,6 +87,13 @@ public sealed partial class SettingsDialog : ContentDialog
     {
         if (!_initialized || FontCombo.SelectedItem is not string font) return;
         _settings.FontFamily = font;
+        Fire();
+    }
+
+    private void OnWeightChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_initialized || WeightCombo.SelectedIndex < 0) return;
+        _settings.FontWeight = AppSettings.FontWeights[WeightCombo.SelectedIndex].Weight;
         Fire();
     }
 

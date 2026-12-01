@@ -40,6 +40,8 @@ data class AppSettings(
     val fontFamily: String = FONT_JETBRAINS,
     val fontSize: Float = 15f,
     val lineSpacing: Float = 1.2f,
+    /** Начертание: вес по шкале CSS — 400 обычный, 600 полужирный, 700 жирный. */
+    val fontWeight: Int = 400,
     /**
      * Режим «как есть»: файл показывается ровно как на диске, служебные части ссылок
      * не скрываются. Нужен, чтобы править текст посимвольно.
@@ -59,6 +61,12 @@ data class AppSettings(
         const val FONT_INTER = "Inter"
         const val FONT_SYSTEM = "Системный"
         val FONTS = listOf(FONT_JETBRAINS, FONT_INTER, FONT_SYSTEM)
+
+        /**
+         * Начертания на выбор: вес и подпись. У встроенных шрифтов на каждое — свой файл
+         * в res/font: синтетическое утолщение полужирный от жирного не отличит.
+         */
+        val FONT_WEIGHTS = listOf(400 to "Обычный", 600 to "Полужирный", 700 to "Жирный")
     }
 }
 
@@ -109,6 +117,8 @@ class SettingsStore(context: Context) {
                 fontFamily = json.optString("fontFamily", AppSettings.FONT_JETBRAINS),
                 fontSize = json.optDouble("fontSize", 15.0).toFloat().coerceIn(8f, 40f),
                 lineSpacing = json.optDouble("lineSpacing", 1.2).toFloat().coerceIn(0.8f, 3f),
+                fontWeight = json.optInt("fontWeight", 400)
+                    .takeIf { w -> AppSettings.FONT_WEIGHTS.any { it.first == w } } ?: 400,
                 rawEditing = json.optBoolean("rawEditing", false),
                 currentProjectId = currentId?.takeIf { id -> projects.any { it.id == id } }
                     ?: projects.firstOrNull()?.id,
@@ -146,6 +156,7 @@ class SettingsStore(context: Context) {
                 .put("fontFamily", settings.fontFamily)
                 .put("fontSize", settings.fontSize.toDouble())
                 .put("lineSpacing", settings.lineSpacing.toDouble())
+                .put("fontWeight", settings.fontWeight)
                 .put("rawEditing", settings.rawEditing)
                 .put("currentProjectId", settings.currentProjectId ?: "")
                 .put("projects", array)

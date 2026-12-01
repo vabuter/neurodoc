@@ -24,7 +24,7 @@ pub fn install_bundled_fonts() {
     if fs::create_dir_all(&dir).is_err() {
         return;
     }
-    for (_, file, bytes) in BUNDLED_FONTS {
+    for (_, _, file, bytes) in BUNDLED_FONTS {
         let target = dir.join(file);
         let same = fs::metadata(&target).map(|m| m.len() == bytes.len() as u64).unwrap_or(false);
         if !same {
@@ -39,7 +39,7 @@ pub fn font_choices(installed: impl IntoIterator<Item = String>, current: &str) 
     let mut fonts: Vec<String> = installed.into_iter().filter(|n| !n.trim().is_empty()).collect();
     let extras = BUNDLED_FONTS
         .iter()
-        .map(|(name, _, _)| name.to_string())
+        .map(|(name, _, _, _)| name.to_string())
         .chain(crate::viewer::html::EXTRA_FONT_NAMES.iter().map(|s| s.to_string()))
         .chain(std::iter::once(current.to_string()));
     for extra in extras {

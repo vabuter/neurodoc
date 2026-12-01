@@ -386,10 +386,11 @@ impl Editor {
         self.view.queue_draw();
     }
 
-    pub fn apply_font(&self, family: &str, size: f64, line_spacing: f64) {
+    pub fn apply_font(&self, family: &str, size: f64, line_spacing: f64, weight: u16) {
         self.font_size.set(size);
         let family = family.replace('"', "");
-        self.font_css.load_from_string(&format!(".nd-editor {{ font-family: \"{family}\"; font-size: {size}px; }}"));
+        self.font_css
+            .load_from_string(&format!(".nd-editor {{ font-family: \"{family}\"; font-size: {size}px; font-weight: {weight}; }}"));
         self.tags.spacing.set_line_height(line_spacing as f32);
         self.retag_all();
     }

@@ -587,8 +587,8 @@ fun GitDiffViewer(vm: EditorViewModel) {
     val colors = LocalNeurodocColors.current
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val diff = vm.gitDiff ?: return
-    val html = remember(diff, dark, vm.settings.fontFamily, vm.settings.fontSize) {
-        buildDiffHtml(diff.first, diff.second, dark, vm.settings.fontSize)
+    val html = remember(diff, dark, vm.settings.fontFamily, vm.settings.fontSize, vm.settings.fontWeight) {
+        buildDiffHtml(diff.first, diff.second, dark, vm.settings.fontSize, vm.settings.fontWeight)
     }
     val background = colors.editorBackground.toArgb()
 
@@ -633,7 +633,7 @@ fun GitDiffViewer(vm: EditorViewModel) {
  * HTML для unified diff: зелёные добавленные строки, красные удалённые.
  * Повторяет BuildDiffHtml из MainWindow.Viewer.cs — расходиться им нельзя.
  */
-private fun buildDiffHtml(title: String, diff: String, dark: Boolean, fontSize: Float): String {
+private fun buildDiffHtml(title: String, diff: String, dark: Boolean, fontSize: Float, fontWeight: Int): String {
     val background = if (dark) "#1a1a1a" else "#ffffff"
     val foreground = if (dark) "#e8e8e8" else "#1b1b1b"
     val addBg = if (dark) "#1c2f22" else "#e6ffec"
@@ -667,7 +667,7 @@ private fun buildDiffHtml(title: String, diff: String, dark: Boolean, fontSize: 
 
     return "<!DOCTYPE html><html><head><meta charset='utf-8'>" +
         "<meta name='viewport' content='width=device-width,initial-scale=1'><style>" +
-        "body{margin:0;background:$background;color:$foreground;" +
+        "body{margin:0;background:$background;color:$foreground;font-weight:$fontWeight;" +
         "font-family:monospace;font-size:${fontSize}px;line-height:1.45;}" +
         "#wrap{padding:10px 14px 14px;}" +
         "#title{font-weight:600;padding:4px 0 10px;color:$foreground;}" +

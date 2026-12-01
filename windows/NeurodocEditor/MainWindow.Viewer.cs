@@ -383,24 +383,33 @@ public sealed partial class MainWindow
     /// <summary>Встроенные шрифты, уже переведённые в data-URI для страницы просмотра.</summary>
     private static readonly Dictionary<string, string> FontFaceCache = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Правило @font-face со встроенным шрифтом: файл вкладывается в страницу.</summary>
+    /// <summary>
+    /// Правило @font-face со встроенным шрифтом нужного начертания: файл вкладывается в
+    /// страницу.
+    /// </summary>
     /// <remarks>
     /// Не полагаемся на то, что шрифт установлен в системе: приложение ставит его для
     /// текущего пользователя ради текстового стека WinUI, а в просмотре другой движок.
     /// Файл весит сотни килобайт, поэтому читается один раз и остаётся в кэше.
+    ///
+    /// Вкладывается одно начертание — выбранное в настройках: NavigateToString берёт не
+    /// больше 2 МБ, и AsciiDoc с тремя начертаниями Inter в него не влезает. Заголовки при
+    /// полужирном и жирном поэтому того же веса, что и текст, а при обычном — утолщаются
+    /// браузером, как и раньше.
     /// </remarks>
-    private static string FontFace(string family)
+    private static string FontFace(string family, int weight)
     {
-        if (FontFaceCache.TryGetValue(family, out var cached)) return cached;
+        var key = family + "|" + weight;
+        if (FontFaceCache.TryGetValue(key, out var cached)) return cached;
 
         var css = "";
         try
         {
-            var path = BundledFonts.FilePath(family);
+            var path = BundledFonts.FilePath(family, weight);
             if (path != null && File.Exists(path))
             {
                 var data = Convert.ToBase64String(File.ReadAllBytes(path));
-                css = $"@font-face{{font-family:'{family}';font-style:normal;font-weight:400;" +
+                css = $"@font-face{{font-family:'{family}';font-style:normal;font-weight:{weight};" +
                       $"src:url(data:font/ttf;base64,{data}) format('truetype');}}";
             }
         }
@@ -408,7 +417,7 @@ public sealed partial class MainWindow
         {
             // без встроенного файла страница возьмёт запасной шрифт из стека — не беда
         }
-        FontFaceCache[family] = css;
+        FontFaceCache[key] = css;
         return css;
     }
 
@@ -425,9 +434,9 @@ public sealed partial class MainWindow
         // прозой читается иначе, но это осознанный выбор пользователя — тот же, что и
         // в редакторе. Код остаётся моноширинным при любом выборе.
         var settings = App.Settings;
-        return FontFace(settings.FontFamily) +
+        return FontFace(settings.FontFamily, settings.FontWeight) +
             $"body{{margin:0;padding:22px 30px;background:{background};color:{foreground};" +
-            $"font-family:'{settings.FontFamily}','Segoe UI',system-ui,sans-serif;" +
+            $"font-family:'{settings.FontFamily}','Segoe UI',system-ui,sans-serif;font-weight:{settings.FontWeight};" +
             $"font-size:{Number(settings.FontSize)}px;line-height:{Number(settings.LineSpacing)};" +
             "max-width:920px;}" +
             "h1,h2,h3,h4{line-height:1.25;margin:1.1em 0 .45em;}h1{font-size:1.7em}h2{font-size:1.4em}h3{font-size:1.15em}" +
@@ -535,7 +544,7 @@ public sealed partial class MainWindow
         return "<!DOCTYPE html><html><head><meta charset='utf-8'><style>" + css +
                $"body{{margin:0;background:{background};color:{foreground};}}" +
                "pre{margin:0;padding:14px 20px;}" +
-               "code.hljs{background:transparent;padding:0;" +
+               $"code.hljs{{background:transparent;padding:0;font-weight:{App.Settings.FontWeight};" +
                $"font-family:'{fontFamily}',Consolas,monospace;font-size:{fontSize}px;line-height:1.45;}}" +
                "</style><script>" + _hljsScript + "</script>" +
                (mode == ViewMode.Nginx ? "<script>" + _nginxScript + "</script>" : "") +
@@ -605,7 +614,7 @@ public sealed partial class MainWindow
             body.Append("<div class='meta'>Изменений нет</div>");
 
         return "<!DOCTYPE html><html><head><meta charset='utf-8'><style>" +
-               $"body{{margin:0;background:{background};color:{foreground};" +
+               $"body{{margin:0;background:{background};color:{foreground};font-weight:{App.Settings.FontWeight};" +
                $"font-family:'{fontFamily}',Consolas,monospace;font-size:{fontSize}px;line-height:1.45;}}" +
                "#wrap{padding:10px 20px 14px;}" +
                $"#title{{font-weight:600;padding:4px 0 10px;color:{foreground};}}" +

@@ -20,7 +20,11 @@ public partial class App : Application
     private static readonly (string File, string DisplayName)[] BundledFontFiles =
     {
         ("Inter-Regular.ttf", "Inter Regular (TrueType)"),
+        ("Inter-SemiBold.ttf", "Inter SemiBold (TrueType)"),
+        ("Inter-Bold.ttf", "Inter Bold (TrueType)"),
         ("JetBrainsMono-Regular.ttf", "JetBrains Mono Regular (TrueType)"),
+        ("JetBrainsMono-SemiBold.ttf", "JetBrains Mono SemiBold (TrueType)"),
+        ("JetBrainsMono-Bold.ttf", "JetBrains Mono Bold (TrueType)"),
     };
 
     /// <summary>

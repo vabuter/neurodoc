@@ -16,6 +16,8 @@
 
         <ComboBox x:Name="FontCombo" Header="Шрифт" Width="300" SelectionChanged="OnFontChanged" />
 
+        <ComboBox x:Name="WeightCombo" Header="Начертание" Width="300" SelectionChanged="OnWeightChanged" />
+
         <NumberBox x:Name="SizeBox" Header="Размер шрифта" Width="300" HorizontalAlignment="Left"
                    Minimum="8" Maximum="96" SmallChange="1" LargeChange="4"
                    SpinButtonPlacementMode="Inline" ValueChanged="OnSizeChanged" />

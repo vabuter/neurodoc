@@ -11,7 +11,7 @@ use gtk::{gio, glib};
 use super::Win;
 use crate::domain::catalog::{self, NeurodocCatalog};
 use crate::domain::git;
-use crate::domain::settings::{ProjectInfo, ThemeMode};
+use crate::domain::settings::{AppSettings, ProjectInfo, ThemeMode};
 use crate::ui::fonts::font_choices;
 
 /// Таблица горячих клавиш — та же, что в HotkeysDialog Windows-версии.
@@ -452,9 +452,9 @@ impl Win {
 
     pub fn show_settings_dialog(self: &Rc<Self>) {
         let (d, _header, body) = dialog("Настройки", 420);
-        let (theme, family, size, spacing) = {
+        let (theme, family, size, spacing, weight) = {
             let s = &self.state.borrow().settings;
-            (s.theme, s.font_family.clone(), s.font_size, s.line_spacing)
+            (s.theme, s.font_family.clone(), s.font_size, s.line_spacing, s.font_weight)
         };
 
         let theme_label = gtk::Label::new(Some("Тема оформления"));
@@ -507,6 +507,27 @@ impl Win {
             dropdown.connect_selected_notify(move |dd| {
                 if let Some(f) = fonts.get(dd.selected() as usize) {
                     w.state.borrow_mut().settings.font_family = f.clone();
+                    w.save_settings();
+                    w.apply_editor_font();
+                }
+            });
+        }
+
+        let weight_label = gtk::Label::new(Some("Начертание"));
+        weight_label.set_xalign(0.0);
+        weight_label.add_css_class("nd-size-12");
+        body.append(&weight_label);
+        let weight_names: Vec<&str> = AppSettings::FONT_WEIGHTS.iter().map(|(_, name)| *name).collect();
+        let weight_dropdown = gtk::DropDown::new(Some(gtk::StringList::new(&weight_names)), None::<gtk::Expression>);
+        if let Some(i) = AppSettings::FONT_WEIGHTS.iter().position(|(w, _)| *w == weight) {
+            weight_dropdown.set_selected(i as u32);
+        }
+        body.append(&weight_dropdown);
+        {
+            let w = self.clone();
+            weight_dropdown.connect_selected_notify(move |dd| {
+                if let Some((value, _)) = AppSettings::FONT_WEIGHTS.get(dd.selected() as usize) {
+                    w.state.borrow_mut().settings.font_weight = *value;
                     w.save_settings();
                     w.apply_editor_font();
                 }

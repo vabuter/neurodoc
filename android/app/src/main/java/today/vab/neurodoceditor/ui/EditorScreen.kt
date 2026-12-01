@@ -555,6 +555,7 @@ private fun EditorArea(vm: EditorViewModel, onWebLink: (String) -> Unit) {
         fontSize = settings.fontSize.sp,
         lineHeight = (settings.fontSize * settings.lineSpacing).sp,
         fontFamily = fontFamily,
+        fontWeight = androidx.compose.ui.text.font.FontWeight(settings.fontWeight),
     )
 
     Surface(
@@ -590,6 +591,7 @@ private fun EditorArea(vm: EditorViewModel, onWebLink: (String) -> Unit) {
                         findCurrent = vm.findCurrent,
                         findHighlight = colors.findHighlight,
                         findCurrentColor = colors.findCurrent,
+                        linkWeight = androidx.compose.ui.text.font.FontWeight(maxOf(settings.fontWeight, 500)),
                     )
                 },
                 modifier = Modifier

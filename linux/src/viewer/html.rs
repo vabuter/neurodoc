@@ -18,14 +18,31 @@ const MARKED_SCRIPT: &str = include_str!("../../../windows/NeurodocEditor/Assets
 const ASCIIDOCTOR_SCRIPT: &str = include_str!("../../../windows/NeurodocEditor/Assets/Highlight/asciidoctor.min.js");
 const NGINX_SCRIPT: &str = include_str!("../../../windows/NeurodocEditor/Assets/Highlight/nginx.min.js");
 
-/// Встроенные шрифты: (семейство, имя файла, содержимое). Те же файлы, что ставит
-/// Windows-версия для пользователя и что лежат в `res/font` на Android.
-pub const BUNDLED_FONTS: [(&str, &str, &[u8]); 2] = [
-    ("Inter", "Inter-Regular.ttf", include_bytes!("../../../windows/NeurodocEditor/Assets/Fonts/Inter-Regular.ttf")),
+/// Встроенные шрифты: (семейство, вес, имя файла, содержимое) — по файлу на каждое
+/// начертание из настроек: синтетическое утолщение полужирный от жирного не отличит.
+/// Те же файлы, что ставит Windows-версия для пользователя и что лежат в `res/font`
+/// на Android.
+pub const BUNDLED_FONTS: [(&str, u16, &str, &[u8]); 6] = [
+    ("Inter", 400, "Inter-Regular.ttf", include_bytes!("../../../windows/NeurodocEditor/Assets/Fonts/Inter-Regular.ttf")),
+    ("Inter", 600, "Inter-SemiBold.ttf", include_bytes!("../../../windows/NeurodocEditor/Assets/Fonts/Inter-SemiBold.ttf")),
+    ("Inter", 700, "Inter-Bold.ttf", include_bytes!("../../../windows/NeurodocEditor/Assets/Fonts/Inter-Bold.ttf")),
     (
         "JetBrains Mono",
+        400,
         "JetBrainsMono-Regular.ttf",
         include_bytes!("../../../windows/NeurodocEditor/Assets/Fonts/JetBrainsMono-Regular.ttf"),
+    ),
+    (
+        "JetBrains Mono",
+        600,
+        "JetBrainsMono-SemiBold.ttf",
+        include_bytes!("../../../windows/NeurodocEditor/Assets/Fonts/JetBrainsMono-SemiBold.ttf"),
+    ),
+    (
+        "JetBrains Mono",
+        700,
+        "JetBrainsMono-Bold.ttf",
+        include_bytes!("../../../windows/NeurodocEditor/Assets/Fonts/JetBrainsMono-Bold.ttf"),
     ),
 ];
 
@@ -33,39 +50,40 @@ pub const BUNDLED_FONTS: [(&str, &str, &[u8]); 2] = [
 /// Anthropic Sans нельзя распространять с приложением, но если он установлен — заработает.
 pub const EXTRA_FONT_NAMES: [&str; 1] = ["Anthropic Sans"];
 
-/// Встроенный шрифт по имени семейства (регистр не важен).
-pub fn bundled_font(family: &str) -> Option<(&'static str, &'static str, &'static [u8])> {
-    BUNDLED_FONTS.iter().copied().find(|(name, _, _)| name.eq_ignore_ascii_case(family))
-}
-
+/// Встроенный ли шрифт (регистр имени не важен).
 pub fn is_bundled_font(family: &str) -> bool {
-    bundled_font(family).is_some()
+    BUNDLED_FONTS.iter().any(|(name, _, _, _)| name.eq_ignore_ascii_case(family))
 }
 
-/// Правила @font-face со встроенными шрифтами, уже переведёнными в data-URI.
-/// Файл весит сотни килобайт, поэтому кодируется один раз.
-static FONT_FACES: LazyLock<Vec<(&'static str, String)>> = LazyLock::new(|| {
+/// Правила @font-face со встроенными шрифтами, уже переведёнными в data-URI: по
+/// правилу на начертание. Файл весит сотни килобайт, поэтому кодируется один раз.
+static FONT_FACES: LazyLock<Vec<(&'static str, u16, String)>> = LazyLock::new(|| {
     BUNDLED_FONTS
         .iter()
-        .map(|(family, _, bytes)| {
+        .map(|&(family, weight, _, bytes)| {
             let data = base64::engine::general_purpose::STANDARD.encode(bytes);
             let css = format!(
-                "@font-face{{font-family:'{family}';font-style:normal;font-weight:400;\
+                "@font-face{{font-family:'{family}';font-style:normal;font-weight:{weight};\
                  src:url(data:font/ttf;base64,{data}) format('truetype');}}"
             );
-            (*family, css)
+            (family, weight, css)
         })
         .collect()
 });
 
-/// Правило @font-face со встроенным шрифтом: файл вкладывается в страницу.
-/// Не полагаемся на то, что шрифт установлен в системе: просмотр рисует отдельный
-/// процесс WebKit, и шрифты процесса приложения ему не видны.
-fn font_face(family: &str) -> &'static str {
+/// Правило @font-face со встроенным шрифтом нужного начертания: файл вкладывается в
+/// страницу. Не полагаемся на то, что шрифт установлен в системе: просмотр рисует
+/// отдельный процесс WebKit, и шрифты процесса приложения ему не видны.
+///
+/// Вкладывается одно начертание — выбранное в настройках, как на Windows: там страница
+/// уходит через NavigateToString с пределом в 2 МБ, и AsciiDoc с тремя начертаниями
+/// Inter в него не влезает. Заголовки при полужирном и жирном поэтому того же веса, что
+/// и текст, а при обычном — утолщаются браузером, как и раньше.
+fn font_face(family: &str, weight: u16) -> &'static str {
     FONT_FACES
         .iter()
-        .find(|(name, _)| name.eq_ignore_ascii_case(family))
-        .map(|(_, css)| css.as_str())
+        .find(|(name, w, _)| name.eq_ignore_ascii_case(family) && *w == weight)
+        .map(|(_, _, css)| css.as_str())
         .unwrap_or("")
 }
 
@@ -115,9 +133,10 @@ fn document_css(dark: bool, background: &str, foreground: &str, settings: &AppSe
     let border = if dark { "#3c3c3c" } else { "#d0d0d0" };
     let link = if dark { "#4da3ff" } else { "#0b62c4" };
     let family = &settings.font_family;
+    let weight = settings.font_weight;
     format!(
         "{}body{{margin:0;padding:22px 30px;background:{background};color:{foreground};\
-         font-family:'{family}','Segoe UI',system-ui,sans-serif;\
+         font-family:'{family}','Segoe UI',system-ui,sans-serif;font-weight:{weight};\
          font-size:{}px;line-height:{};max-width:920px;}}\
          h1,h2,h3,h4{{line-height:1.25;margin:1.1em 0 .45em;}}h1{{font-size:1.7em}}h2{{font-size:1.4em}}h3{{font-size:1.15em}}\
          code{{background:{code_bg};padding:1px 5px;border-radius:4px;font-family:Consolas,monospace;font-size:.92em}}\
@@ -126,7 +145,7 @@ fn document_css(dark: bool, background: &str, foreground: &str, settings: &AppSe
          a{{color:{link}}}blockquote{{border-left:3px solid {border};margin:.6em 0;padding:2px 14px;opacity:.92}}\
          img{{max-width:100%}}hr{{border:none;border-top:1px solid {border}}}\
          ul,ol{{padding-left:1.6em}}",
-        font_face(family),
+        font_face(family, weight),
         number(settings.font_size),
         number(settings.line_spacing),
     )
@@ -220,12 +239,13 @@ pub fn build_viewer_html(mode: ViewMode, text: &str, dark: bool, svg_dark: bool,
                 "<!DOCTYPE html><html><head><meta charset='utf-8'><style>{css}\
                  body{{margin:0;background:{background};color:{foreground};}}\
                  pre{{margin:0;padding:14px 20px;}}\
-                 code.hljs{{background:transparent;padding:0;\
+                 code.hljs{{background:transparent;padding:0;font-weight:{};\
                  font-family:'{font_family}',Consolas,monospace;font-size:{}px;line-height:1.45;}}\
                  </style><script>{HLJS_SCRIPT}</script>{}\
                  </head><body>\
                  <pre><code class='language-{language}'>{escaped}</code></pre>\
                  <script>hljs.highlightAll();</script></body></html>",
+                settings.font_weight,
                 number(settings.font_size),
                 if mode == ViewMode::Nginx { format!("<script>{NGINX_SCRIPT}</script>") } else { String::new() },
             )
@@ -279,7 +299,7 @@ pub fn build_diff_html(title: &str, diff: &str, dark: bool, settings: &AppSettin
 
     format!(
         "<!DOCTYPE html><html><head><meta charset='utf-8'><style>\
-         body{{margin:0;background:{background};color:{foreground};\
+         body{{margin:0;background:{background};color:{foreground};font-weight:{};\
          font-family:'{font_family}',Consolas,monospace;font-size:{}px;line-height:1.45;}}\
          #wrap{{padding:10px 20px 14px;}}\
          #title{{font-weight:600;padding:4px 0 10px;color:{foreground};}}\
@@ -290,6 +310,7 @@ pub fn build_diff_html(title: &str, diff: &str, dark: bool, settings: &AppSettin
          .meta{{color:{dim};}}\
          </style></head><body><div id='wrap'>\
          <div id='title'>{}</div>{body}</div></body></html>",
+        settings.font_weight,
         number(settings.font_size),
         html_encode(title),
     )
@@ -407,6 +428,11 @@ mod tests {
         let md = build_viewer_html(ViewMode::Md, "# Заголовок <b>", true, false, &settings);
         assert!(md.contains("&lt;b&gt;") && md.contains("@font-face{font-family:'JetBrains Mono'"));
         assert!(md.contains("window.chrome.webview.postMessage"));
+        // вложено ровно одно начертание — выбранное, и текст просит именно его
+        let bold = AppSettings { font_weight: 700, ..AppSettings::default() };
+        let md = build_viewer_html(ViewMode::Md, "текст", false, false, &bold);
+        assert_eq!(md.matches("@font-face{font-family:").count(), 1);
+        assert!(md.contains("font-style:normal;font-weight:700;") && md.contains("sans-serif;font-weight:700;"));
         let json = build_viewer_html(ViewMode::Json, "{\"a\":1}", false, false, &settings);
         assert!(json.contains("language-json") && json.contains("&quot;a&quot;: 1"));
         let html = build_viewer_html(ViewMode::Html, "<p>x</p>", true, false, &settings);

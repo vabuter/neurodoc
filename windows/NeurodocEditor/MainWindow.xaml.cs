@@ -274,7 +274,8 @@ public sealed partial class MainWindow : Window
 
     private void ApplyEditorFont()
     {
-        Editor.FontFamily = BundledFonts.CreateFontFamily(App.Settings.FontFamily);
+        Editor.FontFamily = BundledFonts.CreateFontFamily(App.Settings.FontFamily, App.Settings.FontWeight);
+        Editor.FontWeight = BundledFonts.XamlWeight(App.Settings.FontWeight);
         Editor.FontSize = App.Settings.FontSize;
         ApplyDocumentFont();
         _overlayDirty = true;
@@ -298,6 +299,7 @@ public sealed partial class MainWindow : Window
             var fmt = doc.GetDefaultCharacterFormat();
             if (setName) fmt.Name = App.Settings.FontFamily;
             fmt.Size = sizePt;
+            fmt.Weight = App.Settings.FontWeight;
             doc.SetDefaultCharacterFormat(fmt);
 
             var para = doc.GetDefaultParagraphFormat();
@@ -308,6 +310,7 @@ public sealed partial class MainWindow : Window
             var range = doc.GetRange(0, text.Length + 1);
             if (setName) range.CharacterFormat.Name = App.Settings.FontFamily;
             range.CharacterFormat.Size = sizePt;
+            range.CharacterFormat.Weight = App.Settings.FontWeight;
             range.ParagraphFormat.SetLineSpacing(LineSpacingRule.Multiple, lineSpacing);
         }
         finally
