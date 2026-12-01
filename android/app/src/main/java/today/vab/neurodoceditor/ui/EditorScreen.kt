@@ -104,8 +104,22 @@ fun EditorScreen(
     var findBarVisible by remember { mutableStateOf(false) }
     var panelsVisible by remember { mutableStateOf(false) }
     var projectSearchVisible by remember { mutableStateOf(false) }
+    val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
+
+    // «Встроить» и «Вынести» отменяются из плашки: своей истории правок у поля нет
+    androidx.compose.runtime.LaunchedEffect(vm.blockOffer) {
+        val offer = vm.blockOffer ?: return@LaunchedEffect
+        val result = snackbar.showSnackbar(
+            offer,
+            actionLabel = "Отменить",
+            duration = androidx.compose.material3.SnackbarDuration.Long,
+        )
+        if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) vm.undoBlockOperation()
+        else vm.blockOffer = null
+    }
 
     Scaffold(
+        snackbarHost = { androidx.compose.material3.SnackbarHost(snackbar) },
         topBar = {
             Column {
                 TopAppBar(
@@ -177,6 +191,16 @@ fun EditorScreen(
                                         vm.statusMessage = "Курсор не на ссылке"
                                     }
                                 },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Встроить файл по ссылке") },
+                                enabled = vm.currentId != null,
+                                onClick = { menuOpen = false; vm.inlineLinkAtCaret() },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Вынести выделение в файл") },
+                                enabled = vm.currentId != null,
+                                onClick = { menuOpen = false; vm.extractSelection(remembered = true) },
                             )
                             HorizontalDivider()
                             DropdownMenuItem(
@@ -575,11 +599,22 @@ private fun EditorArea(vm: EditorViewModel, onWebLink: (String) -> Unit) {
                     // строковые операции с аппаратной клавиатуры — как на десктопе; в
                     // предпросмотре, раньше собственной обработки клавиш у поля
                     .onPreviewKeyEvent { event ->
-                        if (event.type != KeyEventType.KeyDown || !isLineKey(event)) return@onPreviewKeyEvent false
-                        when (event.key) {
-                            Key.D -> vm.duplicateCurrentLine()
-                            Key.DirectionUp -> vm.moveCurrentLine(down = false)
-                            else -> vm.moveCurrentLine(down = true)
+                        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        when {
+                            isLineKey(event) -> when (event.key) {
+                                Key.D -> vm.duplicateCurrentLine()
+                                Key.DirectionUp -> vm.moveCurrentLine(down = false)
+                                else -> vm.moveCurrentLine(down = true)
+                            }
+                            // Ctrl+P — встроить, Ctrl+Shift+P — вынести (как на десктопе)
+                            event.isCtrlPressed && !event.isAltPressed && event.key == Key.P ->
+                                if (event.isShiftPressed) vm.extractSelection(remembered = false)
+                                else vm.inlineLinkAtCaret()
+                            // Ctrl+Z отменяет «Встроить» / «Вынести», пока текст с тех пор не
+                            // менялся; иначе клавиша остаётся полю
+                            event.isCtrlPressed && !event.isShiftPressed && !event.isAltPressed &&
+                                event.key == Key.Z && vm.canUndoBlock -> vm.undoBlockOperation()
+                            else -> return@onPreviewKeyEvent false
                         }
                         revealCaret++
                         true
@@ -628,7 +663,8 @@ private fun EditorArea(vm: EditorViewModel, onWebLink: (String) -> Unit) {
 }
 
 /**
- * Сочетания строковых операций с аппаратной клавиатуры: Ctrl+D — дубль строки,
+ * Сочетания строковых операций с аппаратной клавиатуры (Ctrl+P / Ctrl+Shift+P — встроить
+ * и вынести — разбираются рядом, в обработчике поля): Ctrl+D — дубль строки,
  * Ctrl+Shift+↑/↓ (или Shift+Alt+↑/↓, как на десктопе) — перенос строки. Key — это код
  * клавиши, а не буква на ней, поэтому сочетания работают и в русской раскладке.
  */

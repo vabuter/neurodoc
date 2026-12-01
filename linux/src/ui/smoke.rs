@@ -9,6 +9,8 @@ use adw::prelude::*;
 use gtk::glib;
 
 use super::util::snapshot_to_png;
+use crate::domain::blocks;
+use crate::domain::links::scan_links;
 use super::window::Win;
 use crate::viewer::ViewMode;
 
@@ -126,6 +128,7 @@ pub fn run(win: Rc<Win>, dir: String) {
         check_scroll_kept(&win).await;
         check_disk_watch(&win).await;
         check_line_ops(&win).await;
+        check_blocks(&win).await;
         win.window.close();
     });
 }
@@ -385,4 +388,88 @@ async fn check_line_ops(win: &Rc<Win>) {
     let verdict = if failed.is_empty() && restored { "верно".to_string() } else { format!("НЕВЕРНО: {failed:?}") };
     eprintln!("smoke: строки — дубль и перенос вверх/вниз, в том числе последней, и их откат ({verdict})");
     wait(1500).await; // автосохранение вернувшегося текста
+}
+
+/// «Встроить» (Ctrl+P) и «Вынести» (Ctrl+Shift+P) на root копии: файл исчезает с диска и
+/// возвращается вслед за ссылкой — и при самой операции, и при её отмене и повторе. В
+/// конце всё откатывается, и root на диске обязан совпасть с исходным.
+async fn check_blocks(win: &Rc<Win>) {
+    let wait = |ms: u64| glib::timeout_future(Duration::from_millis(ms));
+    let Some(dir) = win.smoke_catalog_root() else { return };
+    win.open_file("root", true);
+    win.set_view_mode(ViewMode::Text);
+    wait(700).await;
+    let ed = &win.editor;
+    let original = ed.raw_text();
+    let plan = {
+        let st = win.state.borrow();
+        let Some(c) = st.catalog.as_ref() else { return };
+        scan_links(&original, "root")
+            .into_iter()
+            .filter(|l| !l.is_web)
+            .find_map(|l| blocks::plan_inline(c, "root", &original, l.start + 1).ok())
+    };
+    let Some(plan) = plan else {
+        eprintln!("smoke: блоки не проверялись — в root нет ссылки, которую можно встроить");
+        return;
+    };
+    let file = dir.join("_content").join(&plan.target);
+    let on_disk = |path: &std::path::Path| std::fs::read_to_string(path).ok();
+    let inlined = format!("{}{}{}", &original[..plan.start], plan.text, &original[plan.end..]);
+    let mut failed: Vec<&str> = Vec::new();
+    let mut check = |name: &'static str, good: bool| {
+        if !good {
+            failed.push(name);
+        }
+    };
+
+    if let Some(at) = ed.iter_at_byte(&original, plan.start + 1) {
+        ed.place_cursor(&at);
+    }
+    win.inline_link_at_caret();
+    wait(300).await;
+    check("встроить", ed.raw_text() == inlined && !file.exists());
+    ed.buffer.undo();
+    wait(300).await;
+    check("откат встраивания", ed.raw_text() == original && on_disk(&file).as_deref() == Some(plan.content.as_str()));
+    ed.buffer.redo();
+    wait(300).await;
+    check("повтор встраивания", ed.raw_text() == inlined && !file.exists());
+    ed.buffer.undo();
+    wait(300).await;
+    check("второй откат встраивания", ed.raw_text() == original && file.exists());
+
+    // вынести первую строку root
+    let first_end = original.find('\n').unwrap_or(original.len());
+    if let (Some(a), Some(b)) = (ed.iter_at_byte(&original, 0), ed.iter_at_byte(&original, first_end)) {
+        ed.select_range(&a, &b);
+    }
+    win.extract_selection();
+    wait(300).await;
+    let text = ed.raw_text();
+    match scan_links(&text, "root").into_iter().find(|l| l.start == 0 && !l.is_web) {
+        Some(link) => {
+            let created = dir.join("_content").join(&link.target);
+            let expected_file = format!("{}\n", &original[..first_end]);
+            check(
+                "вынести",
+                on_disk(&created).as_deref() == Some(expected_file.as_str()) && text[link.end..] == original[first_end..],
+            );
+            ed.buffer.undo();
+            wait(300).await;
+            check("откат выноса", ed.raw_text() == original && !created.exists());
+            ed.buffer.redo();
+            wait(300).await;
+            check("повтор выноса", created.exists());
+            ed.buffer.undo();
+            wait(300).await;
+            check("второй откат выноса", ed.raw_text() == original && !created.exists());
+        }
+        None => check("вынести", false),
+    }
+    wait(1500).await; // автосохранение вернувшегося текста
+    let root_back = on_disk(&dir.join("root")).map(|t| t.replace("\r\n", "\n"));
+    check("root на диске", root_back.as_deref() == Some(original.as_str()));
+    let verdict = if failed.is_empty() { "верно".to_string() } else { format!("НЕВЕРНО: {failed:?}") };
+    eprintln!("smoke: блоки — встроить и вынести, их откат и повтор, файлы на диске ({verdict})");
 }

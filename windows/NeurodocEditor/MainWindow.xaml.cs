@@ -590,6 +590,8 @@ public sealed partial class MainWindow : Window
         {
             CopyLinkButton.IsEnabled = false;
             CopyContentButton.IsEnabled = false;
+            InlineButton.IsEnabled = false;
+            ExtractButton.IsEnabled = false;
             DeleteButton.IsEnabled = false;
             BackButton.IsEnabled = false;
             ForwardButton.IsEnabled = false;
@@ -789,6 +791,7 @@ public sealed partial class MainWindow : Window
         _pendingView = null; // ожидание от предыдущего файла больше не актуально
         _restoredCaret = -1;
         ClearUndoHistory();
+        _blockJournal.Clear(); // откатывать встраивания больше нечем — истории нет
         _overlayDirty = true;
         EditorScroll.ChangeView(null, 0, null, true);
     }
@@ -908,6 +911,16 @@ public sealed partial class MainWindow : Window
             e.Key is Windows.System.VirtualKey.Up or Windows.System.VirtualKey.Down)
         {
             MoveCurrentLine(e.Key == Windows.System.VirtualKey.Down ? 1 : -1);
+            e.Handled = true;
+            return;
+        }
+
+        // Ctrl+P — встроить файл по ссылке под кареткой, Ctrl+Shift+P — вынести выделение
+        // в новый файл. Ctrl+P без перехвата досталось бы RichEdit
+        if (ctrl && !alt && e.Key == Windows.System.VirtualKey.P)
+        {
+            if (shift) ExtractSelection(fromButton: false);
+            else InlineLinkAtCaret();
             e.Handled = true;
             return;
         }
@@ -1160,7 +1173,8 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Заменяет строки текстом строковой операции и заново прячет в них ссылки.
+    /// Заменяет диапазон текстом строковой операции (перенос, дубль) или переноса блока
+    /// («Встроить», «Вынести») и заново прячет в нём ссылки.
     /// </summary>
     /// <remarks>
     /// Простой текст из SetText не несёт посимвольного формата прежних строк, а набор целей
@@ -1299,6 +1313,7 @@ public sealed partial class MainWindow : Window
         int to = Math.Max(selection.StartPosition, selection.EndPosition);
         if (to > from) _lastSelection = (from, to);
         UpdateLinkSelectionButton();
+        UpdateBlockButtons();
         // Пока возвращаем запомненный вид — каретку под него не подкручиваем. Пользователь
         // мог уйти прокруткой далеко от каретки, и это его позиция; иначе EnsureCaretVisible
         // тут же утащит экран обратно к каретке, и возврат «назад» снова прыгнет.
@@ -1536,6 +1551,8 @@ public sealed partial class MainWindow : Window
         ApplyCompactLinks(force: true);
         _overlayDirty = true;
         RedrawOverlay();
+        // встроенные и вынесенные файлы следуют за вернувшимися или исчезнувшими ссылками
+        ReconcileBlocks();
     }
 
     /// <summary>Просит перерисовать оверлей — ровно один раз.</summary>
@@ -2387,6 +2404,7 @@ public sealed partial class MainWindow : Window
         CopyLinkButton.IsEnabled = _catalog != null && _currentId != null && !isRoot;
         CopyContentButton.IsEnabled = _catalog != null && _currentId != null;
         DeleteButton.IsEnabled = _catalog != null && _currentId != null && !isRoot;
+        UpdateBlockButtons();
     }
 
     private void UpdatePanels()

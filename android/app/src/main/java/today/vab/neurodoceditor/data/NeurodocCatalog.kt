@@ -228,6 +228,9 @@ class NeurodocCatalog private constructor(val rootPath: String) {
 
         fun shorten(id: String): String = if (id.length > 8) id.take(8) + "…" else id
 
+        /** Имя для нового файла _content: случайный UUID в нижнем регистре. */
+        fun newFileId(): String = java.util.UUID.randomUUID().toString().lowercase()
+
         val READ_ME_TEMPLATE = listOf(
             "# Каталог документации в формате neurodoc",
             "",
@@ -368,7 +371,7 @@ class NeurodocCatalog private constructor(val rootPath: String) {
     }
 
     fun createNewFile(): String {
-        val id = java.util.UUID.randomUUID().toString().lowercase()
+        val id = newFileId()
         writeFile(id, "")
         return id
     }
@@ -462,6 +465,16 @@ class NeurodocCatalog private constructor(val rootPath: String) {
             }
             .map { FileRef(it, title(it)) }
             .sortedBy { it.title.lowercase() }
+
+    /**
+     * Сколько ссылок ведёт на файл из всех neurodoc-файлов, кроме [except] (его текст
+     * вызывающий считает сам — в редакторе он новее сохранённого). Считаются вхождения,
+     * а не файлы: две ссылки из одного файла — это две ссылки.
+     */
+    fun countLinksTo(id: String, except: String?): Int =
+        linkSourceIds()
+            .filter { except == null || !it.equals(except, ignoreCase = true) }
+            .sumOf { source -> parsedLinks(source).count { it.id != null && it.id.equals(id, ignoreCase = true) } }
 
     /**
      * Ссылки на несуществующие файлы. Дубли допустимы: одна и та же цель

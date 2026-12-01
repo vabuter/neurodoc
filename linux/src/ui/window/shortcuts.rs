@@ -27,6 +27,8 @@ pub fn make_actions(window: &adw::ApplicationWindow) -> Actions {
         open: mk("open"),
         copy_link: mk("copy-link"),
         copy_content: mk("copy-content"),
+        inline: mk("inline"),
+        extract: mk("extract"),
         broken: mk("broken-links"),
         delete: mk("delete"),
         reload: mk("reload"),
@@ -59,6 +61,8 @@ pub fn wire(win: &Rc<Win>, root: &adw::ToolbarView) {
     on!(win.actions.open, |w| w.show_open_by_id_dialog());
     on!(win.actions.copy_link, |w| w.copy_link());
     on!(win.actions.copy_content, |w| w.copy_content());
+    on!(win.actions.inline, |w| w.inline_link_at_caret());
+    on!(win.actions.extract, |w| w.extract_selection());
     on!(win.actions.broken, |w| w.toggle_broken_links_card());
     on!(win.actions.delete, |w| w.delete_current_file());
     on!(win.actions.reload, |w| w.reload_from_disk(true));
@@ -148,6 +152,15 @@ pub fn wire(win: &Rc<Win>, root: &adw::ToolbarView) {
     }));
     add("<Control>u", Box::new(|w| {
         w.remove_link_at_caret();
+        true
+    }));
+    // как Ctrl+L и Ctrl+U — в редакторе: и встроить, и вынести берут каретку и выделение
+    add("<Control>p", Box::new(|w| {
+        w.inline_link_at_caret();
+        true
+    }));
+    add("<Control><Shift>p", Box::new(|w| {
+        w.extract_selection();
         true
     }));
     add("Escape", Box::new(|w| {

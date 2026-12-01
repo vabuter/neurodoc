@@ -5,6 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use neurodoc_editor::domain::blocks::{self, InlineProblem};
 use neurodoc_editor::domain::catalog::{self, NeurodocCatalog, ROOT_ID};
 use neurodoc_editor::domain::git::{self, GitService, PullOutcome, PushOutcome, SyncOutcome};
 use neurodoc_editor::domain::links;
@@ -90,6 +91,47 @@ fn resolves_path_links_from_content_file() {
     assert!(catalog.exists("contract/dto/Plant.yaml"));
     let back = catalog.backlinks("contract/dto/Plant.yaml");
     assert!(back.iter().any(|b| b.file_id == source));
+}
+
+#[test]
+fn inline_and_extract_round_trip() {
+    let dir = example_copy("blocks");
+    let mut catalog = NeurodocCatalog::open_or_create(dir.path()).unwrap();
+    // «Процесс разработки»: на него ведёт одна ссылка из root, а внутри — путь ../…
+    let target = "9f4272a7-72d7-403e-ab17-69287975583e";
+    let content = catalog.read_file(target).into_owned();
+    let root = catalog.read_file(ROOT_ID).into_owned();
+    let caret = root.find(target).unwrap();
+    let plan = blocks::plan_inline(&catalog, ROOT_ID, &root, caret).unwrap();
+    assert_eq!(plan.target, target);
+    assert_eq!(&root[plan.start..plan.start + 1], "[");
+    assert!(!plan.text.contains("](../"), "пути пересчитаны от root: {}", plan.text);
+    assert_eq!(blocks::rebase_links(&plan.text, ROOT_ID, target), content.trim_end_matches('\n'));
+
+    let inlined = format!("{}{}{}", &root[..plan.start], plan.text, &root[plan.end..]);
+    catalog.write_file(ROOT_ID, &inlined).unwrap();
+    catalog.delete_file(target).unwrap();
+    assert!(!catalog.exists(target));
+
+    // обратно: тот же блок выносится в новый файл с тем же текстом
+    let new_id = catalog::new_file_id();
+    let end = plan.start + plan.text.len();
+    let extract = blocks::plan_extract(ROOT_ID, &inlined, plan.start, end, &new_id).unwrap();
+    assert_eq!((extract.start, extract.end), (plan.start, end));
+    assert_eq!(extract.file_text, content);
+    assert!(extract.link.starts_with("[Процесс разработки") && extract.link.ends_with(&format!("]({new_id})")), "{}", extract.link);
+
+    // на общий файл ссылок много — встроить его нельзя; путь к YAML — не файл _content
+    let shared = "895bfa7b-1ef3-4c82-bd48-f16ab70d02ea";
+    let at = root.find(shared).unwrap();
+    assert!(matches!(blocks::plan_inline(&catalog, ROOT_ID, &root, at), Err(InlineProblem::Shared(n)) if n > 1));
+    let plants = catalog.read_file(shared).into_owned();
+    let yaml = plants.find("../contract/dto/Plant.yaml").unwrap();
+    assert_eq!(blocks::plan_inline(&catalog, shared, &plants, yaml), Err(InlineProblem::NotContent));
+    assert_eq!(blocks::plan_inline(&catalog, ROOT_ID, &root, 0), Err(InlineProblem::NoLink));
+    // выделение, режущее ссылку пополам, выносить нельзя
+    let cut = blocks::plan_extract(ROOT_ID, &root, plan.start - 3, caret + 3, &new_id);
+    assert_eq!(cut, Err(blocks::ExtractProblem::CutsLink));
 }
 
 #[test]

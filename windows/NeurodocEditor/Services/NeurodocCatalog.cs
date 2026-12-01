@@ -487,10 +487,13 @@ public class NeurodocCatalog
 
     public string CreateNewFile()
     {
-        var id = Guid.NewGuid().ToString("D").ToLowerInvariant();
+        var id = NewFileId();
         WriteFile(id, "");
         return id;
     }
+
+    /// <summary>Имя для нового файла _content: случайный UUID в нижнем регистре.</summary>
+    public static string NewFileId() => Guid.NewGuid().ToString("D").ToLowerInvariant();
 
     public void DeleteFile(string id)
     {
@@ -632,6 +635,16 @@ public class NeurodocCatalog
             .OrderBy(b => b.Title, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
     }
+
+    /// <summary>
+    /// Сколько ссылок ведёт на файл из всех neurodoc-файлов, кроме <paramref name="except"/>
+    /// (его текст вызывающий считает сам — в редакторе он новее сохранённого). Считаются
+    /// вхождения, а не файлы: две ссылки из одного файла — это две ссылки.
+    /// </summary>
+    public int CountLinksTo(string id, string? except) =>
+        LinkSourceIds()
+            .Where(source => except == null || !string.Equals(source, except, StringComparison.OrdinalIgnoreCase))
+            .Sum(source => ParsedLinks(source).Count(l => string.Equals(l.Id, id, StringComparison.OrdinalIgnoreCase)));
 
     /// <summary>
     /// Ссылки на несуществующие файлы. Дубли допустимы: одна и та же цель

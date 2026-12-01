@@ -2,6 +2,7 @@
 //! Ничего из GTK здесь нет — модуль собирается и проверяется `cargo test`
 //! на копии каталога example/.
 
+pub mod blocks;
 pub mod catalog;
 pub mod git;
 pub mod links;

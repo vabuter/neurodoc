@@ -122,6 +122,16 @@
                         ToolTipService.ToolTip="Копировать ссылку на текущий файл в буфер обмена">
                     <FontIcon Glyph="&#xE8C8;" FontSize="16" />
                 </Button>
+                <Button x:Name="InlineButton" Style="{StaticResource ToolIconButtonStyle}"
+                        Click="OnInlineClick" IsEnabled="False"
+                        ToolTipService.ToolTip="Встроить: заменить ссылку под курсором содержимым её файла, а файл удалить (Ctrl+P)">
+                    <FontIcon Glyph="&#xE8B5;" FontSize="16" />
+                </Button>
+                <Button x:Name="ExtractButton" Style="{StaticResource ToolIconButtonStyle}"
+                        Click="OnExtractClick" IsEnabled="False"
+                        ToolTipService.ToolTip="Вынести: перенести выделенный текст в новый файл, оставив на его месте ссылку (Ctrl+Shift+P)">
+                    <FontIcon Glyph="&#xEDE1;" FontSize="16" />
+                </Button>
                 <Button x:Name="CopyContentButton" Style="{StaticResource ToolIconButtonStyle}"
                         Click="OnCopyContentClick" IsEnabled="False"
                         ToolTipService.ToolTip="Копировать содержимое файла в буфер обмена">

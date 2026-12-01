@@ -42,12 +42,13 @@ neurodoc/
 | Окно, панели | `MainWindow.xaml(.cs)` | `ui/window/mod.rs`, `panels.rs` | `ui/EditorScreen.kt`, `ui/EditorViewModel.kt` |
 | Редактор | `Controls/ChipView.cs`, `HandCanvas.cs` и оверлей в `MainWindow.xaml.cs` | `ui/editor/` | `ui/EditorText.kt`, поле — в `ui/EditorScreen.kt` |
 | Поиск и замена | `MainWindow.Find.cs` | `ui/window/find.rs` | `ui/EditorViewModel.kt`, `ui/Dialogs.kt` |
+| Встроить и вынести | `Services/Blocks.cs`, `MainWindow.Blocks.cs` | `domain/blocks.rs`, `ui/window/blocks.rs` | `data/Blocks.kt`, `ui/EditorViewModel.kt` |
 | Просмотр форматов | `MainWindow.Viewer.cs` | `viewer/`, `ui/window/viewer.rs` | `ui/FormatViewer.kt` |
 | Git в интерфейсе | `MainWindow.Git.cs` | `ui/window/git.rs` | `ui/GitDialogs.kt` |
 | Диалоги | `Dialogs/` | `ui/window/dialogs.rs` | `ui/Dialogs.kt` |
 
-Окно Windows-версии разбито на четыре partial-файла: навигация с редактором и панелями,
-поиск, просмотр, git. `linux/src/ui/window/` разбито по тому же образцу, только мельче:
+Окно Windows-версии разбито на пять partial-файлов: навигация с редактором и панелями,
+поиск, просмотр, git, встраивание и вынос. `linux/src/ui/window/` разбито по тому же образцу, только мельче:
 отдельно панели, ссылки, диалоги, сочетания клавиш (`shortcuts.rs`) и всплывающие
 подсказки (`tip.rs`). Код Linux-версии собран библиотекой (`src/lib.rs`), а `main.rs`
 только запускает интерфейс: так домен и просмотр доступны тестам `cargo test`.

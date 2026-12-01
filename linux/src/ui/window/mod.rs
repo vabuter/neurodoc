@@ -1,9 +1,10 @@
 //! Главное окно. Разбито на файлы по образцу Windows-версии: здесь — состояние,
 //! сборка виджетов, проекты, открытие и сохранение файлов, навигация и слежение
 //! за диском; `panels.rs` — крошки и карточки правой колонки; `links.rs` — действия
-//! со ссылками; `find.rs` — поиск и замена; `viewer.rs` — просмотр форматов и дельт;
+//! со ссылками; `blocks.rs` — «Встроить» и «Вынести»; `find.rs` — поиск и замена; `viewer.rs` — просмотр форматов и дельт;
 //! `git.rs` — git; `dialogs.rs` — диалоги; `shortcuts.rs` — действия и клавиши.
 
+pub mod blocks;
 pub mod dialogs;
 pub mod find;
 pub mod git;
@@ -87,6 +88,9 @@ pub struct State {
     pub git_files: Vec<GitFileRow>,
     pub migration_prompt_open: bool,
     pub dialog_open: bool,
+    /// Файлы, встроенные или вынесенные в нынешней истории отмены, с их текстом:
+    /// отмена и повтор восстанавливают или удаляют их вслед за ссылками (blocks.rs).
+    pub block_journal: Vec<(String, String)>,
 }
 
 /// Действия окна: кнопки привязаны к ним по имени, доступность задаётся здесь.
@@ -100,6 +104,8 @@ pub struct Actions {
     pub open: gio::SimpleAction,
     pub copy_link: gio::SimpleAction,
     pub copy_content: gio::SimpleAction,
+    pub inline: gio::SimpleAction,
+    pub extract: gio::SimpleAction,
     pub broken: gio::SimpleAction,
     pub delete: gio::SimpleAction,
     pub reload: gio::SimpleAction,
@@ -363,6 +369,16 @@ impl Win {
         add("new_file", tool_button_text("document-new-symbolic", "Новый файл", "Создать новый файл, не привязанный к другим (Ctrl+N)"), "win.new-file");
         add("open", tool_button("document-open-symbolic", "Открыть файл по UUID или пути (Ctrl+O)"), "win.open");
         add("copy_link", tool_button("edit-copy-symbolic", "Копировать ссылку на текущий файл в буфер обмена"), "win.copy-link");
+        add(
+            "inline",
+            tool_button("insert-text-symbolic", "Встроить: заменить ссылку под курсором содержимым её файла, а файл удалить (Ctrl+P)"),
+            "win.inline",
+        );
+        add(
+            "extract",
+            tool_button("document-send-symbolic", "Вынести: перенести выделенный текст в новый файл, оставив на его месте ссылку (Ctrl+Shift+P)"),
+            "win.extract",
+        );
         add("copy_content", tool_button("edit-select-all-symbolic", "Копировать содержимое файла в буфер обмена"), "win.copy-content");
         left.append(&separator());
         let broken_count = gtk::Label::new(None);
@@ -838,7 +854,11 @@ impl Win {
         let w = self.clone();
         self.editor.set_on_changed(move || w.on_editor_text_changed());
         let w = self.clone();
-        self.editor.set_on_selection_changed(move || w.update_link_selection_action());
+        self.editor.set_on_selection_changed(move || {
+            w.update_link_selection_action();
+            w.update_block_actions();
+        });
+        self.wire_block_history();
         let w = self.clone();
         self.editor.set_on_link_activated(move |link| {
             if link.is_web {
@@ -1187,6 +1207,7 @@ impl Win {
         }
         self.search_entry.set_sensitive(has);
         self.update_link_selection_action();
+        self.update_block_actions();
         self.raw_toggle.set_sensitive(has);
         self.sync_raw_toggle();
         for (t, _) in &self.format_toggles {
@@ -1286,6 +1307,8 @@ impl Win {
         // смещения — нет; нормализуем его сразу (RichEdit на Windows делает то же)
         let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
         self.editor.load_text(&normalized);
+        // история отмены начинается заново — откатывать встраивания больше нечем
+        self.state.borrow_mut().block_journal.clear();
         self.state.borrow_mut().last_saved_text = self.editor_text_for_save();
         if self.find_bar.is_visible() {
             self.update_find_count(None);
@@ -1384,6 +1407,8 @@ impl Win {
         self.actions.copy_link.set_enabled(has && !is_root);
         self.actions.copy_content.set_enabled(has);
         self.actions.delete.set_enabled(has && !is_root);
+        drop(st);
+        self.update_block_actions();
     }
 
     pub fn visited_set(&self) -> HashSet<String> {

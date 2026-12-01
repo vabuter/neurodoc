@@ -13,6 +13,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import today.vab.neurodoceditor.data.AppSettings
+import today.vab.neurodoceditor.data.Blocks
+import today.vab.neurodoceditor.data.Planned
 import today.vab.neurodoceditor.data.BrokenLink
 import today.vab.neurodoceditor.data.CatalogMigration
 import today.vab.neurodoceditor.data.FileRef
@@ -86,6 +88,26 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     var statusMessage by mutableStateOf<String?>(null)
+
+    /**
+     * Чем кончилась «Встроить» или «Вынести» — для плашки с кнопкой «Отменить». Своей
+     * истории правок у поля нет, поэтому откат этих двух операций — отдельный.
+     */
+    var blockOffer by mutableStateOf<String?>(null)
+
+    /** Последняя «Встроить» / «Вынести»: текст до неё, после и затронутый файл. */
+    private class BlockUndo(
+        val before: TextFieldValue,
+        val after: String,
+        val fileId: String,
+        val fileText: String,
+        val inlined: Boolean,
+    )
+
+    private var blockUndo: BlockUndo? = null
+
+    /** Можно ли отменить последнюю «Встроить» / «Вынести»: текст с тех пор не менялся. */
+    val canUndoBlock: Boolean get() = blockUndo?.after == text.text
 
     /** Прогресс чтения текущего проекта. */
     private var reading by mutableStateOf(ReadingProgress())
@@ -265,6 +287,9 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         }
         currentId = target
         lastSelection = null
+        // откат встраивания относится к тексту прежнего файла
+        blockUndo = null
+        blockOffer = null
 
         val content = cat.readFile(target)
         val state = viewStates[target]
@@ -569,6 +594,106 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         )
         saveNow()
         return true
+    }
+
+    /**
+     * Встроить: ссылка под кареткой заменяется содержимым своего файла, файл удаляется.
+     * Встроенный текст выделяется — видно, что пришло, и его же можно вынести обратно.
+     */
+    fun inlineLinkAtCaret() {
+        val cat = catalog ?: return
+        val id = currentId ?: return
+        val plan = when (val planned = Blocks.planInline(cat, id, text.text, text.selection.start)) {
+            is Planned.Refused -> {
+                statusMessage = planned.message
+                return
+            }
+            is Planned.Ready -> planned.plan
+        }
+        val title = cat.title(plan.target)
+        // текст в редакторе хранится как на диске — переводы строк ставим в стиле файла
+        val inserted = if (text.text.contains("\r\n")) plan.text.replace("\n", "\r\n") else plan.text
+        val before = text
+        val updated = text.text.replaceRange(plan.start, plan.end, inserted)
+        onTextChange(TextFieldValue(updated, TextRange(plan.start, plan.start + inserted.length)))
+        // Сначала на диск уходит текст со встроенным содержимым, потом удаляется файл:
+        // при сбое между ними текст окажется в двух местах, но не пропадёт.
+        saveNow()
+        runCatching { cat.deleteFile(plan.target) }
+            .onFailure { statusMessage = "Не удалось удалить встроенный файл: ${it.message}" }
+        viewStates.remove(plan.target)
+        backStack.removeAll { it.equals(plan.target, ignoreCase = true) }
+        forwardStack.removeAll { it.equals(plan.target, ignoreCase = true) }
+        refreshPanels()
+        blockUndo = BlockUndo(before, updated, plan.target, plan.content, inlined = true)
+        blockOffer = "Файл «$title» встроен"
+    }
+
+    /**
+     * Вынести: выделенный блок уходит в новый файл, на его месте остаётся ссылка.
+     *
+     * @param remembered брать ли последнее непустое выделение, если текущее схлопнуто:
+     * из меню — да (открытие меню схлопывает выделение), с клавиатуры — нет, давнее
+     * выделение унесло бы не тот текст.
+     */
+    fun extractSelection(remembered: Boolean) {
+        val cat = catalog ?: return
+        val id = currentId ?: return
+        val from = minOf(text.selection.start, text.selection.end)
+        val to = maxOf(text.selection.start, text.selection.end)
+        val selection = if (to > from) from until to else if (remembered) actionSelection() else null
+        val newId = NeurodocCatalog.newFileId()
+        val start = selection?.first ?: from
+        val end = selection?.let { it.last + 1 } ?: from
+        val plan = when (val planned = Blocks.planExtract(id, text.text, start, end, newId)) {
+            is Planned.Refused -> {
+                statusMessage = planned.message
+                return
+            }
+            is Planned.Ready -> planned.plan
+        }
+        // сначала новый файл, потом ссылка на него: на диске ссылка не бывает битой
+        runCatching { cat.writeFile(newId, plan.fileText) }.onFailure {
+            statusMessage = "Не удалось создать файл: ${it.message}"
+            return
+        }
+        val before = text
+        val updated = text.text.replaceRange(plan.start, plan.end, plan.link)
+        onTextChange(TextFieldValue(updated, TextRange(plan.start + plan.link.length)))
+        saveNow()
+        blockUndo = BlockUndo(before, updated, newId, plan.fileText, inlined = false)
+        blockOffer = "Вынесено в новый файл «${cat.title(newId)}»"
+    }
+
+    /**
+     * Отменяет последнюю «Встроить» / «Вынести», если текст с тех пор не менялся:
+     * встроенный файл возвращается, вынесенный удаляется — если его не правили и других
+     * ссылок на него нет.
+     */
+    fun undoBlockOperation() {
+        val cat = catalog ?: return
+        val undo = blockUndo ?: return
+        blockUndo = null
+        blockOffer = null
+        if (text.text != undo.after) {
+            statusMessage = "Текст уже изменён — отменить нельзя"
+            return
+        }
+        if (undo.inlined) {
+            // файл возвращается раньше ссылки на него: на диске ссылка не бывает битой
+            runCatching { cat.writeFile(undo.fileId, undo.fileText) }.onFailure {
+                statusMessage = "Не удалось восстановить файл: ${it.message}"
+                return
+            }
+            onTextChange(undo.before)
+            saveNow()
+        } else {
+            onTextChange(undo.before)
+            saveNow()
+            val untouched = cat.exists(undo.fileId) && cat.readFile(undo.fileId) == undo.fileText
+            if (untouched && cat.countLinksTo(undo.fileId, currentId) == 0) cat.deleteFile(undo.fileId)
+        }
+        refreshPanels()
     }
 
     /** Ссылка, на которой стоит каретка, — для перехода по ней из меню. */

@@ -227,6 +227,11 @@ pub fn make_relative_target(source_dir: &str, target_id: &str) -> String {
     if parts.is_empty() { target_id.to_string() } else { parts.join("/") }
 }
 
+/// Имя для нового файла `_content`: случайный UUID в нижнем регистре.
+pub fn new_file_id() -> String {
+    uuid::Uuid::new_v4().to_string().to_lowercase()
+}
+
 /// Годен ли id как имя файла каталога: за его пределы формат ссылок не выпускает.
 pub fn is_valid_id(id: &str) -> bool {
     !id.trim().is_empty()
@@ -524,7 +529,7 @@ impl NeurodocCatalog {
     }
 
     pub fn create_new_file(&mut self) -> io::Result<String> {
-        let id = uuid::Uuid::new_v4().to_string().to_lowercase();
+        let id = new_file_id();
         self.write_file(&id, "")?;
         Ok(id)
     }
@@ -669,6 +674,16 @@ impl NeurodocCatalog {
             .collect();
         result.sort_by_key(|b| b.title.to_lowercase());
         result
+    }
+
+    /// Сколько ссылок ведёт на файл из всех neurodoc-файлов, кроме `except` (его текст
+    /// вызывающий считает сам — в редакторе он новее сохранённого). Считаются вхождения,
+    /// а не файлы: две ссылки из одного файла — это две ссылки.
+    pub fn count_links_to(&self, id: &str, except: Option<&str>) -> usize {
+        self.link_source_ids()
+            .filter(|source| except.is_none_or(|e| !eq_ci(source, e)))
+            .map(|source| self.parsed_links(source).iter().filter(|l| l.id.as_deref().is_some_and(|t| eq_ci(t, id))).count())
+            .sum()
     }
 
     /// Ссылки на несуществующие файлы. Дубли допустимы: одна и та же цель
