@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
@@ -58,6 +60,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
@@ -459,6 +470,11 @@ private fun EditorArea(vm: EditorViewModel, onWebLink: (String) -> Unit) {
     var layoutResult by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
     val focusRequester = remember { FocusRequester() }
     val scrollState = rememberScrollState()
+    // после строковой операции каретка может уйти за край экрана: поле само к ней не
+    // прокручивает, когда текст меняется не вводом
+    val caretRequester = remember { BringIntoViewRequester() }
+    // счётчик, а не флаг: каждое нажатие перезапускает показ, и быстрый повтор не теряется
+    var revealCaret by remember { androidx.compose.runtime.mutableIntStateOf(0) }
 
     // Возврат «назад» должен возвращать и прокрутку, а не только каретку: иначе
     // экран прыгает в начало файла.
@@ -475,6 +491,18 @@ private fun EditorArea(vm: EditorViewModel, onWebLink: (String) -> Unit) {
             runCatching { scrollState.scrollTo(target.coerceAtMost(scrollState.maxValue)) }
         }
         vm.scrollRestored()
+    }
+    val currentMapping by androidx.compose.runtime.rememberUpdatedState(offsetMapping)
+    androidx.compose.runtime.LaunchedEffect(revealCaret) {
+        if (revealCaret == 0) return@LaunchedEffect
+        // ждём раскладку нового текста: до неё прямоугольник каретки — от прежнего
+        androidx.compose.runtime.withFrameNanos { }
+        androidx.compose.runtime.withFrameNanos { }
+        val layout = layoutResult
+        val caret = currentMapping.originalToTransformed(vm.text.selection.end)
+        if (layout != null && caret <= layout.layoutInput.text.length) {
+            runCatching { caretRequester.bringIntoView(layout.getCursorRect(caret)) }
+        }
     }
     // именно snapshotFlow: LaunchedEffect(scrollState.value) заводил бы корутину
     // на каждый пиксель прокрутки
@@ -543,6 +571,19 @@ private fun EditorArea(vm: EditorViewModel, onWebLink: (String) -> Unit) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .focusRequester(focusRequester)
+                    .bringIntoViewRequester(caretRequester)
+                    // строковые операции с аппаратной клавиатуры — как на десктопе; в
+                    // предпросмотре, раньше собственной обработки клавиш у поля
+                    .onPreviewKeyEvent { event ->
+                        if (event.type != KeyEventType.KeyDown || !isLineKey(event)) return@onPreviewKeyEvent false
+                        when (event.key) {
+                            Key.D -> vm.duplicateCurrentLine()
+                            Key.DirectionUp -> vm.moveCurrentLine(down = false)
+                            else -> vm.moveCurrentLine(down = true)
+                        }
+                        revealCaret++
+                        true
+                    }
                     // тап по ссылке перехватываем до текстового поля
                     .pointerInput(tappableLinks, layoutResult, offsetMapping) {
                         awaitPointerEventScope {
@@ -584,6 +625,17 @@ private fun EditorArea(vm: EditorViewModel, onWebLink: (String) -> Unit) {
             )
         }
     }
+}
+
+/**
+ * Сочетания строковых операций с аппаратной клавиатуры: Ctrl+D — дубль строки,
+ * Ctrl+Shift+↑/↓ (или Shift+Alt+↑/↓, как на десктопе) — перенос строки. Key — это код
+ * клавиши, а не буква на ней, поэтому сочетания работают и в русской раскладке.
+ */
+private fun isLineKey(event: KeyEvent): Boolean = when (event.key) {
+    Key.D -> event.isCtrlPressed && !event.isShiftPressed && !event.isAltPressed
+    Key.DirectionUp, Key.DirectionDown -> event.isShiftPressed && (event.isCtrlPressed || event.isAltPressed)
+    else -> false
 }
 
 /** Панель поиска по текущему файлу. */

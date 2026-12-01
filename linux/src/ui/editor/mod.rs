@@ -968,7 +968,23 @@ impl Editor {
         }
     }
 
-    /// Shift+Alt+↑/↓: переместить текущую строку.
+    /// Ctrl+D: дублировать текущую строку ниже; каретка переходит в дубль на ту же колонку.
+    pub fn duplicate_line(&self) {
+        let caret = self.buffer.iter_at_mark(&self.buffer.get_insert());
+        let (cur_start, cur_end) = self.current_line_bounds();
+        let column = caret.offset() - cur_start.offset();
+        let current = self.buffer.text(&cur_start, &cur_end, true).to_string();
+        let base = cur_end.offset();
+        // вставка в конец строки, а не перед её началом: каретка остаётся на месте до
+        // переноса в дубль, и шаг undo убирает именно нижнюю копию
+        self.replace_range(&cur_end, &cur_end, &format!("\n{current}"));
+        self.buffer.place_cursor(&self.buffer.iter_at_offset(base + 1 + column));
+        self.scroll_to_caret();
+    }
+
+    /// Ctrl+Shift+↑/↓ (и Shift+Alt+↑/↓): поменять текущую строку местами с соседней.
+    /// Первую строку выше поднимать некуда, а последняя опускается вставкой пустой
+    /// строки перед ней. Каретка едет вместе со строкой.
     pub fn move_line(&self, down: bool) {
         let caret = self.buffer.iter_at_mark(&self.buffer.get_insert());
         let (cur_start, cur_end) = self.current_line_bounds();
@@ -991,10 +1007,12 @@ impl Editor {
             self.buffer.place_cursor(&self.buffer.iter_at_offset(new_caret));
         } else {
             let mut next_start = cur_end;
-            if !next_start.forward_line() {
-                return; // последняя строка
-            }
-            if next_start.offset() == cur_end.offset() {
+            if !next_start.forward_line() || next_start.offset() == cur_end.offset() {
+                // последняя строка: опускается пустой строкой перед ней
+                let base = cur_start.offset();
+                self.replace_range(&cur_start, &cur_start, "\n");
+                self.buffer.place_cursor(&self.buffer.iter_at_offset(base + 1 + caret_offset));
+                self.scroll_to_caret();
                 return;
             }
             let mut next_end = next_start;

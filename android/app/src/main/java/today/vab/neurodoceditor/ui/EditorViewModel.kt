@@ -373,6 +373,14 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Ctrl+D с аппаратной клавиатуры: дублировать текущую строку ниже. */
+    fun duplicateCurrentLine() = onTextChange(duplicateLine(text))
+
+    /** Ctrl+Shift+↑/↓ с аппаратной клавиатуры: переместить текущую строку. */
+    fun moveCurrentLine(down: Boolean) {
+        moveLine(text, down)?.let { onTextChange(it) }
+    }
+
     private fun scheduleSave() {
         saveJob?.cancel()
         saveJob = viewModelScope.launch {

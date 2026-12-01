@@ -112,12 +112,18 @@ pub fn wire(win: &Rc<Win>, root: &adw::ToolbarView) {
         w.editor.indent(true);
         true
     }));
-    add("<Shift><Alt>Up", Box::new(|w| {
+    // Ctrl+Shift со стрелками GTK отдаёт под выделение абзацами, Shift+Alt — словами:
+    // перехват в захвате срабатывает раньше обоих
+    add("<Control><Shift>Up|<Shift><Alt>Up", Box::new(|w| {
         w.editor.move_line(false);
         true
     }));
-    add("<Shift><Alt>Down", Box::new(|w| {
+    add("<Control><Shift>Down|<Shift><Alt>Down", Box::new(|w| {
         w.editor.move_line(true);
+        true
+    }));
+    add("<Control>d", Box::new(|w| {
+        w.editor.duplicate_line();
         true
     }));
     add("<Shift>Delete", Box::new(|w| {

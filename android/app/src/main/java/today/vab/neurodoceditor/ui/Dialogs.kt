@@ -519,6 +519,7 @@ fun HelpDialog(onDismiss: () -> Unit) {
         "Связи файла" to "входящие ссылки, битые ссылки и файлы без входящих ссылок",
         "Кнопки форматов" to "SVG, JSON, YAML, Bash, MD, AsciiDoc, HTML, nginx",
         "Сохранение" to "автоматическое, как в IDE",
+        "Клавиатура" to "с аппаратной клавиатуры Ctrl+D дублирует строку, Ctrl+Shift+↑/↓ переносит её",
     )
     AlertDialog(
         onDismissRequest = onDismiss,

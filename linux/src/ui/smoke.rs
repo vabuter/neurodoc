@@ -125,6 +125,7 @@ pub fn run(win: Rc<Win>, dir: String) {
         check_link_hits(&win).await;
         check_scroll_kept(&win).await;
         check_disk_watch(&win).await;
+        check_line_ops(&win).await;
         win.window.close();
     });
 }
@@ -306,4 +307,82 @@ async fn check_disk_watch(win: &Rc<Win>) {
     win.open_file("root", true);
     let _ = std::fs::remove_file(&dot);
     wait(1000).await;
+}
+
+/// Дублирование (Ctrl+D) и перенос строк (Ctrl+Shift+↑/↓) на тексте root: результат
+/// сверяется с тем же действием над списком строк, каретка — по строке и колонке. В конце
+/// всё откатывается через undo, и каждый шаг отката обязан вернуть предыдущее состояние:
+/// операция — ровно один шаг истории.
+async fn check_line_ops(win: &Rc<Win>) {
+    let wait = |ms: u64| glib::timeout_future(Duration::from_millis(ms));
+    win.open_file("root", true);
+    win.set_view_mode(ViewMode::Text);
+    wait(700).await;
+    let ed = &win.editor;
+    let original = ed.raw_text();
+    let lines: Vec<String> = original.split('\n').map(str::to_string).collect();
+    if lines.len() < 2 {
+        eprintln!("smoke: строки не проверялись — в root меньше двух строк");
+        return;
+    }
+    let caret = || {
+        let it = ed.buffer.iter_at_mark(&ed.buffer.get_insert());
+        (it.line(), it.line_offset())
+    };
+    let put = |line: i32, column: i32| {
+        if let Some(it) = ed.buffer.iter_at_line_offset(line, column) {
+            ed.place_cursor(&it);
+        }
+    };
+    let column = (lines[0].chars().count() as i32).min(3);
+    let last = lines.len() as i32 - 1;
+    let mut failed = Vec::new();
+    let mut check = |name: &str, expected: &[String], at: (i32, i32)| {
+        let good = ed.raw_text() == expected.join("\n") && caret() == at;
+        if !good {
+            failed.push(name.to_string());
+        }
+    };
+
+    put(0, column);
+    ed.move_line(false);
+    check("первая вверх", &lines, (0, column));
+
+    ed.move_line(true);
+    wait(100).await;
+    let mut swapped = lines.clone();
+    swapped.swap(0, 1);
+    check("вниз", &swapped, (1, column));
+
+    ed.move_line(false);
+    wait(100).await;
+    check("обратно вверх", &lines, (0, column));
+
+    ed.duplicate_line();
+    wait(100).await;
+    let mut doubled = lines.clone();
+    doubled.insert(1, lines[0].clone());
+    check("дубль", &doubled, (1, column));
+
+    // после дубля строк на одну больше: прежняя последняя теперь под номером last + 1
+    let last_column = (lines[last as usize].chars().count() as i32).min(1);
+    put(last + 1, last_column);
+    ed.move_line(true);
+    wait(100).await;
+    let mut lowered = doubled.clone();
+    lowered.insert(last as usize + 1, String::new());
+    check("последняя вниз", &lowered, (last + 2, last_column));
+
+    // каждая операция — ровно один шаг истории: откат проходит те же состояния назад
+    for (name, expected) in [("откат последней", &doubled), ("откат дубля", &lines), ("откат вверх", &swapped), ("откат вниз", &lines)] {
+        ed.buffer.undo();
+        wait(100).await;
+        if ed.raw_text() != expected.join("\n") {
+            failed.push(name.to_string());
+        }
+    }
+    let restored = ed.raw_text() == original;
+    let verdict = if failed.is_empty() && restored { "верно".to_string() } else { format!("НЕВЕРНО: {failed:?}") };
+    eprintln!("smoke: строки — дубль и перенос вверх/вниз, в том числе последней, и их откат ({verdict})");
+    wait(1500).await; // автосохранение вернувшегося текста
 }

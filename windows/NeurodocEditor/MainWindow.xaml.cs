@@ -902,11 +902,20 @@ public sealed partial class MainWindow : Window
         bool alt = IsKeyDown(Windows.System.VirtualKey.Menu);
         bool ctrl = IsKeyDown(Windows.System.VirtualKey.Control);
 
-        // Shift+Alt+Вверх/Вниз — переместить текущую строку
-        if (shift && alt &&
+        // Ctrl+Shift+Вверх/Вниз (и Shift+Alt+Вверх/Вниз) — переместить текущую строку.
+        // Ctrl+Shift со стрелками RichEdit отдаёт под выделение абзацами — перехватываем раньше
+        if (shift && (ctrl || alt) &&
             e.Key is Windows.System.VirtualKey.Up or Windows.System.VirtualKey.Down)
         {
             MoveCurrentLine(e.Key == Windows.System.VirtualKey.Down ? 1 : -1);
+            e.Handled = true;
+            return;
+        }
+
+        // Ctrl+D — дублировать текущую строку ниже
+        if (ctrl && !alt && !shift && e.Key == Windows.System.VirtualKey.D)
+        {
+            DuplicateCurrentLine();
             e.Handled = true;
             return;
         }
@@ -1093,14 +1102,18 @@ public sealed partial class MainWindow : Window
         return (start, end);
     }
 
+    /// <summary>
+    /// Ctrl+Shift+↑/↓ (и Shift+Alt+↑/↓): меняет текущую строку местами с соседней. Первую
+    /// строку выше поднимать некуда, а последняя опускается вставкой пустой строки перед
+    /// ней. Каретка едет вместе со строкой.
+    /// </summary>
     private void MoveCurrentLine(int direction)
     {
-        var doc = Editor.Document;
-        var selection = doc.Selection;
+        var selection = Editor.Document.Selection;
         int caret = Math.Min(selection.StartPosition, selection.EndPosition);
         var text = GetEditorTextRaw();
         var (curStart, curEnd) = GetLineBounds(text, caret);
-        int caretOffset = Math.Max(0, caret - curStart);
+        int caretOffset = Math.Min(Math.Max(0, caret - curStart), curEnd - curStart);
         string current = text[curStart..curEnd];
 
         if (direction < 0)
@@ -1108,21 +1121,63 @@ public sealed partial class MainWindow : Window
             if (curStart == 0) return;
             int prevStart = curStart >= 2 ? text.LastIndexOf('\r', curStart - 2) + 1 : 0;
             string previous = text[prevStart..(curStart - 1)];
-            doc.GetRange(prevStart, curEnd).SetText(TextSetOptions.None, current + "\r" + previous);
-            int newCaret = prevStart + Math.Min(caretOffset, current.Length);
+            ReplaceLines(prevStart, curEnd, current + "\r" + previous);
+            int newCaret = prevStart + caretOffset;
             selection.SetRange(newCaret, newCaret);
         }
         else
         {
             int nextStart = curEnd + 1;
-            if (curEnd >= text.Length || nextStart >= text.Length) return; // последняя строка
+            if (curEnd >= text.Length || nextStart >= text.Length)
+            {
+                // последняя строка: опускается пустой строкой перед ней
+                ReplaceLines(curStart, curStart, "\r");
+                int lowered = curStart + 1 + caretOffset;
+                selection.SetRange(lowered, lowered);
+                return;
+            }
             int nextEnd = text.IndexOf('\r', nextStart);
             if (nextEnd < 0) nextEnd = text.Length;
             string next = text[nextStart..nextEnd];
-            doc.GetRange(curStart, nextEnd).SetText(TextSetOptions.None, next + "\r" + current);
-            int newCaret = curStart + next.Length + 1 + Math.Min(caretOffset, current.Length);
+            ReplaceLines(curStart, nextEnd, next + "\r" + current);
+            int newCaret = curStart + next.Length + 1 + caretOffset;
             selection.SetRange(newCaret, newCaret);
         }
+    }
+
+    /// <summary>Ctrl+D: дублирует текущую строку ниже; каретка переходит в дубль на ту же колонку.</summary>
+    private void DuplicateCurrentLine()
+    {
+        var selection = Editor.Document.Selection;
+        int caret = Math.Min(selection.StartPosition, selection.EndPosition);
+        var text = GetEditorTextRaw();
+        var (curStart, curEnd) = GetLineBounds(text, caret);
+        int column = Math.Min(Math.Max(0, caret - curStart), curEnd - curStart);
+        // вставка в конец строки, а не перед её началом: шаг Undo убирает именно нижнюю копию
+        ReplaceLines(curEnd, curEnd, "\r" + text[curStart..curEnd]);
+        int newCaret = curEnd + 1 + column;
+        selection.SetRange(newCaret, newCaret);
+    }
+
+    /// <summary>
+    /// Заменяет строки текстом строковой операции и заново прячет в них ссылки.
+    /// </summary>
+    /// <remarks>
+    /// Простой текст из SetText не несёт посимвольного формата прежних строк, а набор целей
+    /// у переставленных строк тот же — <see cref="ApplyCompactLinks"/> по подписи решил
+    /// бы, что перепроверять нечего, и ссылка из переехавшей строки показалась бы целиком.
+    /// Поэтому видимость снимается с нового текста и перепроверяется явно, как после отмены.
+    /// </remarks>
+    private void ReplaceLines(int start, int end, string replacement)
+    {
+        var doc = Editor.Document;
+        doc.GetRange(start, end).SetText(TextSetOptions.None, replacement);
+        var inserted = doc.GetRange(start, start + replacement.Length);
+        if (inserted.CharacterFormat.Hidden != FormatEffect.Off)
+            inserted.CharacterFormat.Hidden = FormatEffect.Off;
+        RecomputeLinks();
+        ApplyCompactLinks(force: true);
+        InvalidateOverlay();
     }
 
     private void DeleteCurrentLine(bool copyToClipboard)
